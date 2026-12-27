@@ -3,7 +3,7 @@
 <title>棒人間 能力戦</title>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#07080f;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none}</style></head>
 <body><canvas id="c"></canvas><script>
-const cv=document.getElementById("c"),g=cv.getContext("2d",{alpha:false});
+const cv=document.getElementById("c");let g=cv.getContext("2d",{alpha:false});
 /* ぼかし光はスマホで重いので使わない */
 Object.defineProperty(g,"shadowBlur",{set(){},get(){return 0}});
 let W=400,H=800,K=1,VW=600,VH=1200;const VS=.66;
@@ -332,7 +332,29 @@ function zones(dt){
   S.Z=S.Z.filter(q=>q.delay>0||q.t<q.dur);
 }
 /* 敵の姿：足元が(0,0)、右向きで描く */
+/* 敵はドット絵：小さい画面に一度描いて、色を減らして縁取りし、拡大して表示 */
+const DOTS=new Map(),DT=.1428;
+function dotSprite(u,col,f,st,air,move){
+  const key=[u.type,u.look||"",S.stage,col,u.sc,u.state,f,st,air,move].join("|");let sp=DOTS.get(key);if(sp)return sp;
+  const PX=u.look&&u.type!=="boss"?2.4:3,s=u.sc,w=Math.ceil(240*s/PX),h=Math.ceil(230*s/PX),ox=Math.round(w/2),oy=Math.ceil(180*s/PX);
+  const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d",{willReadFrequently:true});x.imageSmoothingQuality="high";
+  const fake=Object.assign({},u,{x:0,z:0,h:air,face:1,st,vx:move?50:0,frz:0}),main=g,now=S.t;
+  g=x;S.t=f*DT;x.translate(ox,oy);x.scale(1/PX,1/PX);x.translate(0,-sy(fake));
+  try{paintFoe(fake,col)}finally{g=main;S.t=now}
+  const im=x.getImageData(0,0,w,h),d=im.data,on=new Uint8Array(w*h),q=v=>Math.min(255,Math.round(v/32)*32);
+  for(let i=0;i<w*h;i++){const k=i*4;if(d[k+3]>105){on[i]=1;d[k]=q(d[k]);d[k+1]=q(d[k+1]);d[k+2]=q(d[k+2]);d[k+3]=255}else d[k+3]=0}
+  for(let i=0;i<w*h;i++)if(!on[i]&&((i%w&&on[i-1])||(i%w<w-1&&on[i+1])||on[i-w]||on[i+w])){const k=i*4;d[k]=24;d[k+1]=10;d[k+2]=30;d[k+3]=255}
+  x.setTransform(1,0,0,1,0,0);x.putImageData(im,0,0);
+  sp={c,ox,oy,PX};if(DOTS.size>500)DOTS.delete(DOTS.keys().next().value);DOTS.set(key,sp);return sp;
+}
 function drawFoe(u,col,alpha=1){
+  const move=!(u.frz>0)&&u.state==="idle"&&Math.abs(u.vx)>5,f=u.frz>0?0:Math.floor((S.t+u.z*.07)/DT)&7,
+    st=u.state==="wind"?(u.st<.14?.12:.3):u.state==="strike"?(u.st<.16?0:.22):0,air=u.state==="down"&&u.h>0?1:0;
+  const p=dotSprite(u,col,f,st,air,move),sm=g.imageSmoothingEnabled;
+  g.save();g.translate(Math.round(u.x),Math.round(sy(u)));g.scale(u.face||1,1);g.globalAlpha=alpha;g.imageSmoothingEnabled=false;
+  g.drawImage(p.c,-p.ox*p.PX,-p.oy*p.PX,p.c.width*p.PX,p.c.height*p.PX);g.imageSmoothingEnabled=sm;g.restore();
+}
+function paintFoe(u,col,alpha=1){
   const t=S.t*1+u.z*.07,x=u.x,y=sy(u),frozen=u.frz>0,move=!frozen&&u.state==="idle"&&Math.abs(u.vx)>5,bob=move?Math.abs(Math.sin(t*11))*4:Math.sin(t*3)*1.2,
     step=move?Math.sin(t*11)*9:0,wind=u.state==="wind"?Math.min(1,u.st*4):0,hit_=u.state==="strike"?1-Math.min(1,u.st*3):0;
   const lean=u.state==="down"?(u.h>0?-1.1:-1.5):u.state==="hurt"?-.35:wind?-.22*wind:hit_*.3;
